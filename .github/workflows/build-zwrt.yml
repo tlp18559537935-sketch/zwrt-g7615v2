@@ -123,7 +123,15 @@ jobs:
           # 兜底确保 ccache 选项不被 defconfig 清除
           printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
           cd zwrt
-          make defconfig
+          # run 50106866596 结论：make defconfig 直接消费 tmp/ 里缓存的元数据
+          # （无 Collecting 阶段），Vendoring 后的包从未被扫描。清空 tmp 强制全量重扫
+          rm -rf tmp
+          make defconfig V=s > /tmp/defconfig.log 2>&1 || true
+          # 扫描过程聚焦：istore 相关 + 失败痕迹
+          echo '===== SCAN TRACE: istore/taskd/collecting/errors ====='
+          grep -E 'istore|taskd|Collecting|rror|ailed' /tmp/defconfig.log | head -80 || echo 'no matching scan lines'
+          echo '===== FEED INDEX check ====='
+          grep -A4 '^Package: taskd$' feeds/istore.index 2>/dev/null || echo 'NO TASKD IN feeds/istore.index'
           # 探针：Kconfig 是否为 iStore 包生成了配置节
           echo '===== PROBE: Kconfig stanza presence ====='
           grep -n '^config PACKAGE_luci-app-store\|^config PACKAGE_taskd$\|^config PACKAGE_luci-lib-taskd\|^config PACKAGE_luci-lib-xterm' tmp/.config-package.in || echo 'NO ISTORE STANZAS IN KCONFIG INDEX'
