@@ -123,33 +123,33 @@ jobs:
           # 兜底确保 ccache 选项不被 defconfig 清除
           printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
           cd zwrt
-          # run 50106866596 结论：make defconfig 直接消费 tmp/ 里缓存的元数据
-          # （无 Collecting 阶段），Vendoring 后的包从未被扫描。清空 tmp 强制全量重扫
+          # run 50112941832 结论：luci-app-store 元数据完整（dump 正常、依赖全部合法存在——
+          # luci-lua-runtime 在 run3 就随 luci-compat 进固件），唯独其 =y 被 defconfig 重置。
+          # 本轮：读取真实 stanza（旧探针 ^config 锚定不适用），scripts/config 强制选中，
+          # 验证在 defconfig 归一化下是否存活，存活或不被归一化剥离则直接进入编译
           rm -rf tmp
-          make defconfig V=s > /tmp/defconfig.log 2>&1 || true
-          # 扫描过程聚焦：istore 相关 + 失败痕迹
-          echo '===== SCAN TRACE: istore/taskd/collecting/errors ====='
-          grep -E 'istore|taskd|Collecting|rror|ailed' /tmp/defconfig.log | head -80 || echo 'no matching scan lines'
-          echo '===== FEED INDEX check ====='
-          grep -A4 '^Package: taskd$' feeds/istore.index 2>/dev/null || echo 'NO TASKD IN feeds/istore.index'
-          echo '===== PROBE: feeds/istore.index -> luci-app-store entry ====='
-          grep -A10 '^Package: luci-app-store$' feeds/istore.index 2>/dev/null || echo 'LUCI-APP-STORE MISSING FROM FEED INDEX'
-          echo '===== PROBE: tmp/.packageinfo -> luci-app-store ====='
-          grep -m1 -B2 -A10 '^Package: luci-app-store$' tmp/.packageinfo 2>/dev/null || echo 'LUCI-APP-STORE MISSING FROM tmp/.packageinfo'
-          echo '===== PROBE: defconfig.log stats ====='
-          wc -l /tmp/defconfig.log || true
-          head -12 /tmp/defconfig.log || true
-          echo '===== PROBE: direct dump of luci-app-store ====='
-          TOPDIR="$PWD" make --no-print-directory -C package/istore-local/luci-app-store -f Makefile DUMP=1 2>&1 | head -50 || true
-          echo '===== PROBE: direct dump of taskd (control) ====='
-          TOPDIR="$PWD" make --no-print-directory -C package/istore-local/taskd -f Makefile DUMP=1 2>&1 | head -20 || true
-          # 探针：Kconfig 是否为 iStore 包生成了配置节
-          echo '===== PROBE: Kconfig stanza presence ====='
-          grep -n '^config PACKAGE_luci-app-store\|^config PACKAGE_taskd$\|^config PACKAGE_luci-lib-taskd\|^config PACKAGE_luci-lib-xterm' tmp/.config-package.in || echo 'NO ISTORE STANZAS IN KCONFIG INDEX'
+          make defconfig || true
+          echo '===== FINAL: real stanza lines (unanchored) ====='
+          grep -n 'PACKAGE_luci-app-store\|PACKAGE_luci-lib-taskd' tmp/.config-package.in | head -20
+          echo '===== FULL STANZA luci-app-store ====='
+          grep -n -A16 'PACKAGE_luci-app-store' tmp/.config-package.in | head -40
+          echo '===== CONTROL STANZA passwall ====='
+          grep -n -A12 'config PACKAGE_luci-app-passwall' tmp/.config-package.in | head -18
+          echo '===== FORCE-ENABLE + defconfig survival test ====='
+          ./scripts/config --enable PACKAGE_luci-app-store
+          echo 'state after --enable:'
+          grep 'PACKAGE_luci-app-store' .config || true
+          cp .config /tmp/.config.forced
+          make defconfig >/dev/null 2>&1 || true
+          if grep -q '^CONFIG_PACKAGE_luci-app-store=y$' .config; then
+            echo 'FORCE-ENABLE SURVIVED defconfig'
+          else
+            echo 'FORCE-ENABLE STRIPPED by defconfig - restoring forced .config'
+            cp /tmp/.config.forced .config
+            grep 'PACKAGE_luci-app-store' .config || true
+          fi
           echo '===== PROBE: .config chain state ====='
           grep -E 'CONFIG_PACKAGE_(luci-app-store|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua)[= ]' .config || echo 'NO CHAIN OPTIONS IN .config'
-          echo '===== PROBE: stanza content (luci-app-store) ====='
-          grep -A8 '^config PACKAGE_luci-app-store' tmp/.config-package.in || true
           # 逐项断言（run 50065358266 教训：多模式 grep 取或会掩盖单选项丢失）
           missing=0
           for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store; do
