@@ -132,6 +132,17 @@ jobs:
           grep -E 'istore|taskd|Collecting|rror|ailed' /tmp/defconfig.log | head -80 || echo 'no matching scan lines'
           echo '===== FEED INDEX check ====='
           grep -A4 '^Package: taskd$' feeds/istore.index 2>/dev/null || echo 'NO TASKD IN feeds/istore.index'
+          echo '===== PROBE: feeds/istore.index -> luci-app-store entry ====='
+          grep -A10 '^Package: luci-app-store$' feeds/istore.index 2>/dev/null || echo 'LUCI-APP-STORE MISSING FROM FEED INDEX'
+          echo '===== PROBE: tmp/.packageinfo -> luci-app-store ====='
+          grep -m1 -B2 -A10 '^Package: luci-app-store$' tmp/.packageinfo 2>/dev/null || echo 'LUCI-APP-STORE MISSING FROM tmp/.packageinfo'
+          echo '===== PROBE: defconfig.log stats ====='
+          wc -l /tmp/defconfig.log || true
+          head -12 /tmp/defconfig.log || true
+          echo '===== PROBE: direct dump of luci-app-store ====='
+          TOPDIR="$PWD" make --no-print-directory -C package/istore-local/luci-app-store -f Makefile DUMP=1 2>&1 | head -50 || true
+          echo '===== PROBE: direct dump of taskd (control) ====='
+          TOPDIR="$PWD" make --no-print-directory -C package/istore-local/taskd -f Makefile DUMP=1 2>&1 | head -20 || true
           # 探针：Kconfig 是否为 iStore 包生成了配置节
           echo '===== PROBE: Kconfig stanza presence ====='
           grep -n '^config PACKAGE_luci-app-store\|^config PACKAGE_taskd$\|^config PACKAGE_luci-lib-taskd\|^config PACKAGE_luci-lib-xterm' tmp/.config-package.in || echo 'NO ISTORE STANZAS IN KCONFIG INDEX'
