@@ -11,6 +11,10 @@ on:
         description: "配置文件路径"
         required: true
         default: "configs/g7615v2.config"
+      with_istore:
+        description: "集成 iStore（defconfig 后丢失将中止编译）"
+        required: false
+        default: "true"
   # 如需每周日自动同步 fxfall/ZWRT 最新代码并发布新固件，取消下面两行注释：
   # schedule:
   #   - cron: "0 20 * * 0"
@@ -91,18 +95,32 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # iStore 官方推荐命令：强制从 istore feed 安装，防 install -a 漏装
+          ./scripts/feeds install -d y -p istore luci-app-store luci-lib-taskd luci-lib-xterm taskd
+          ls package/feeds/istore/ || { echo "::error::istore feed packages not registered"; exit 1; }
 
       - name: Apply .config
         env:
           CONFIG_FILE: ${{ inputs.config_file || 'configs/g7615v2.config' }}
+          WITH_ISTORE: ${{ inputs.with_istore || 'true' }}
         run: |
           cp "${CONFIG_FILE}" zwrt/.config
           # 兜底确保 ccache 选项不被 defconfig 清除
           printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
           cd zwrt
           make defconfig
-          # 校验关键选项是否生效（被依赖裁掉会在日志中直接暴露）
-          grep -E 'TARGET_zte_zx279133_DEVICE_zte_g7615v2|PACKAGE_luci-app-passwall=|PACKAGE_luci-app-store=|PACKAGE_luci-app-fwupdate=|TARGET_ROOTFS_INITRAMFS=|CCACHE=' .config
+          # 逐项断言（run 50065358266 教训：多模式 grep 取或会掩盖单选项丢失）
+          missing=0
+          for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store; do
+            if [ "$opt" = "CONFIG_PACKAGE_luci-app-store" ] && [ "${WITH_ISTORE}" != "true" ]; then continue; fi
+            if grep -q "^${opt}=y$" .config; then
+              echo "OK      ${opt}"
+            else
+              echo "::error::${opt} NOT active after defconfig"
+              missing=1
+            fi
+          done
+          exit ${missing}
 
       - name: Download sources
         working-directory: zwrt
@@ -119,10 +137,19 @@ jobs:
           CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
       - name: Collect artifacts
+        env:
+          WITH_ISTORE: ${{ inputs.with_istore || 'true' }}
         run: |
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
+          # manifest 终验：iStore 是否真的进了固件
+          MF=$(ls zwrt/bin/targets/zte/zx279133/*.manifest | head -1)
+          if grep -q '^luci-app-store ' "$MF"; then
+            echo "manifest check: luci-app-store IS in firmware"
+          else
+            echo "::warning::luci-app-store NOT in firmware manifest"
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
