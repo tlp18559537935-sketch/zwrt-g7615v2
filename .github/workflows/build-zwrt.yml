@@ -1,0 +1,133 @@
+name: Build ZWRT Firmware
+
+# ZTE ZXHN G7615V2 固件自动编译（基于 ZWRT 官方 Issue #269 模板定制）
+# 用法：仓库 Actions 页 -> Build ZWRT Firmware -> Run workflow -> 一键触发
+# 首次编译约 45~90 分钟（建 ccache 缓存），后续重编约 15~25 分钟
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_file:
+        description: "配置文件路径"
+        required: true
+        default: "configs/g7615v2.config"
+  # 如需每周日自动同步 fxfall/ZWRT 最新代码并发布新固件，取消下面两行注释：
+  # schedule:
+  #   - cron: "0 20 * * 0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      # 按编译器内容哈希校验（避免 CI 每次重建 toolchain 时间戳变化导致 ccache 失效）
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      # 限制 ccache 容量上限，避免超出 GitHub 仓库免费 10 GB 缓存总额
+      CCACHE_MAXSIZE: 4G
+
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone fxfall/ZWRT (next)
+        id: zwrt
+        run: |
+          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+
+      # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
+      - name: Restore ccache & dl cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-ccache-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-ccache-${{ hashFiles('configs/**') }}-
+            zwrt-ccache-
+
+      - name: Add iStore feed
+        working-directory: zwrt
+        run: |
+          # iStore 官方集成方式（linkease/istore，支持 arm64 + apk 包管理）
+          echo >> feeds.conf.default
+          echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
+          cat feeds.conf.default
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply .config
+        env:
+          CONFIG_FILE: ${{ inputs.config_file || 'configs/g7615v2.config' }}
+        run: |
+          cp "${CONFIG_FILE}" zwrt/.config
+          # 兜底确保 ccache 选项不被 defconfig 清除
+          printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
+          cd zwrt
+          make defconfig
+          # 校验关键选项是否生效（被依赖裁掉会在日志中直接暴露）
+          grep -E 'TARGET_zte_zx279133_DEVICE_zte_g7615v2|PACKAGE_luci-app-passwall=|PACKAGE_luci-app-store=|PACKAGE_luci-app-fwupdate=|TARGET_ROOTFS_INITRAMFS=|CCACHE=' .config
+
+      - name: Download sources
+        working-directory: zwrt
+        run: |
+          make download -j$(nproc)
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Build firmware
+        working-directory: zwrt
+        run: |
+          CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          make -j$(nproc) || make -j1 V=s
+          echo "===== ccache 命中率统计 ====="
+          CCACHE_DIR="$PWD/.ccache" ccache -s || true
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p release
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          name: "ZWRT ${{ steps.zwrt.outputs.tag }}"
+          body: |
+            - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
+            - Config: `${{ inputs.config_file || 'configs/g7615v2.config' }}`
+            - Target: ZTE ZXHN G7615V2 (ZX279133, 10G XG-PON + MT7916 Wi-Fi 6)
+            - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore
+            - 产物: `*-initramfs.itb`(内存引导/首刷/救砖) + `*-squashfs-sysupgrade.bin`(正式固件)
+          files: release/*
