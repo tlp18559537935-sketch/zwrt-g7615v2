@@ -40,7 +40,12 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update -y
+          # Drop Microsoft third-party repo preinstalled on runner image — none of our
+          # build deps come from it, and its InRelease intermittently returns 403,
+          # which fails the whole apt-get update (see run 50035454847)
+          MS_LISTS=$(grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true)
+          if [ -n "$MS_LISTS" ]; then sudo rm -f $MS_LISTS; echo "removed: $MS_LISTS"; fi
+          sudo apt-get update -y || { sleep 10; sudo apt-get update -y; }
           sudo apt-get install -y \
             ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
