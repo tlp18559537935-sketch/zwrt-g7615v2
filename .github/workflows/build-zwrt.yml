@@ -87,6 +87,16 @@ jobs:
             zwrt-ccache-${{ hashFiles('configs/**') }}-
             zwrt-ccache-
 
+      - name: Purge Go module cache (poisoned-cache guard)
+        run: |
+          # run 50117884205 在 hysteria 模块下载中途网络失败，保存了半残的 dl/go-mod-cache；
+          # run 50232657697 恢复该缓存后，hysteria 编译报 sing@v0.3.2/common/* 等四个模块
+          # 的内部子包缺失/被构建约束排除 —— 经核实上游同版本模块完整，判定为模块缓存坏死。
+          # 每次恢复缓存后强制清空 go-mod-cache：模块重新下载（GOPROXY 三源可用，约 3~6 分钟），
+          # 换取构建确定性；dl/ 里的 buildroot 源码 tarball 有哈希校验，保持复用不受影响。
+          rm -rf zwrt/dl/go-mod-cache
+          echo "go-mod-cache purged; dl/ entries remain: $(ls zwrt/dl | wc -l)"
+
       - name: Add iStore feed
         working-directory: zwrt
         run: |
