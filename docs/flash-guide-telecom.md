@@ -247,6 +247,30 @@ ssh root@192.168.1.1 'sysupgrade /tmp/zwrt-zte-zx279133-zte_g7615v2-squashfs-sys
 > 不带 `-n` 即保留 /overlay 配置；若跨大版本异常（LuCI 白屏、插件错乱），再执行 `sysupgrade -n` 全新刷写（配置清空，需重配）。
 > 升级前仍建议保留第 3 步的原厂 9 分区备份——它救的是砖，不是配置。
 
+### 8.3 实机升级记录（2026-12-18，r3 → r12 已完成）
+
+| 环节 | 实测 |
+| --- | --- |
+| 前置状态 | `r0-ba90ad2`，uptime 3h24m，/tmp 空闲 202MB，overlay 仅用 188KB |
+| 传输 | SFTP 上传 `sysupgrade.bin` 至 `/tmp`，58,532,114 字节，耗时约 50s |
+| 校验 | 设备端 `sha256sum` = `248bebf1…8e92`，与 Releases 一致；`sysupgrade -T` 完整性通过 |
+| 刷写 | `sysupgrade`（不带 `-n`，保留配置），约 2 分钟含重启，SSH 中断属正常 |
+| 结果 | 重启后 `r0-7ed52d7`，uptime 归零；overlay 保留（约 200KB） |
+
+升级后核验（全部通过）：
+
+- 11 个目标包 `apk list -I` 实测版本与 manifest 完全一致（含 hysteria 2.7.0、PassWall 26.12.13、iStore 0.2.1）。
+- LuCI 概览显示 `ZWRT 25.12-SNAPSHOT r0-7ed52d7 / LuCI openwrt-25.12 branch`、内核 `7.3.9`、型号 `ZTE ZXHN G7615V2`。
+- 菜单齐全：PassWall、动态 DNS、网络唤醒、UPnP IGD、iStore、磁盘管理、固件更新、PON 光口接入。
+- iStore（V0.2.1-R1）与 PassWall 页面（节点列表/订阅/组件更新/规则管理）均可正常打开。
+- 顺带修正：`fwupdate.main.repo` 出厂默认指向 `cnjn/immortalwrt`，已改为 `zlr1/zwrt-g7615v2`，此后「固件更新」直连本仓库 Releases。
+
+观察项：
+
+- 当前无 PON/WAN 上行，DNS 不可用，NTP 无法同步，设备本地时间会滞后——接通行链路后自动校正，非故障。
+- Wi-Fi 仍为默认开放 SSID（`ZWRT-2G` / `ZWRT-5G`，无加密），需自行设置密码。
+- `mt7915e: eeprom load fail` 日志仍在，但 `zte-wlan-caldata` 已从 mtd3 的 JFFS2 caldata 提取 4K EEPROM 并 seed 双频 MAC，射频校准正常。
+
 ## 9. 刷后配置建议
 
 - 立即改 root 密码（LuCI → 系统 → 管理权），尤其设备暴露公网侧或启用 PassWall 时。
