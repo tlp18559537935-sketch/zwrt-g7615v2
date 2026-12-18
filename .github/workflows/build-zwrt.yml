@@ -32,6 +32,10 @@ jobs:
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       # 限制 ccache 容量上限，避免超出 GitHub 仓库免费 10 GB 缓存总额
       CCACHE_MAXSIZE: 4G
+      # run 50117884205 实锤：hysteria 构建 go: downloading github.com/pkg/errors 拉取失败
+      # 直接 Error 1（CI 到 proxy.golang.org 抖动，114s 超时）。GOPROXY 多源逗号链：任一源
+      # 拉取失败自动切换下一源，golang-build.sh 及所有 go 构建继承此环境
+      GOPROXY: https://proxy.golang.org,https://goproxy.cn,direct
 
     steps:
       - name: Checkout config repo
