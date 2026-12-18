@@ -14,6 +14,16 @@
 | 刷后能力 | 10G XG-PON 光猫 + 2.5G LAN（RTL8221B）+ 3× 千兆口 + Wi-Fi 6 双频（NPU/WOE 无线卸载）+ NPU 硬件转发 + PassWall（Xray/Sing-box/Hysteria2）+ PON 管理 LuCI 全家桶 |
 | 原厂备份 | 9 个分区镜像共约 103MB，已另存电脑（救砖与回退原厂唯一凭据） |
 
+### 刷机成功截图
+
+**ZWRT 正式系统概览**（固件 `r0-ba90ad2` 从闪存持久化启动，NTP 已同步，LuCI 中文界面）：
+
+![ZWRT booted - system overview](images/zwrt-booted-overview.png)
+
+**ZTE PON 光口管理页**（XG-PON 控制面、SFF-8472 光功率遥测、OMCI/PLOAM 帧统计、VLAN 硬件卸载——ZWRT 特色功能完整工作）：
+
+![ZWRT PON management](images/zwrt-pon-status.png)
+
 ## 1. 准备工作
 
 | 物料 | 说明 |
