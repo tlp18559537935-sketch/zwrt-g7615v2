@@ -12,6 +12,8 @@
 固件来源：[`fxfall/ZWRT`](https://github.com/fxfall/ZWRT) `next` 分支（ImmortalWrt 25.12 + Linux 7.3 内核）。
 **该项目不提供官方预编译固件**，本仓库即你的私人固件工厂。
 
+> 📖 **实机刷机实录（电信版）**：[docs/flash-guide-telecom.md](docs/flash-guide-telecom.md) —— 本机 G7615V2 电信版从 TTL 解锁到 ZWRT 点亮的完整记录，含五步流程实测命令、电信版分区差异、OOM 事故复盘、刷后硬件自检结果与十轮编译排障史。
+
 ## 固件内容
 
 | 类别 | 内容 |
