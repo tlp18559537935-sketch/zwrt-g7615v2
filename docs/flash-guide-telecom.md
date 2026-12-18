@@ -1,6 +1,6 @@
-# ZXHN G7615V2 电信版 ZWRT 刷机实录（2026-12-17 实机成功）
+# ZXHN G7615V2 电信版 ZWRT 刷机实录（2026-12-17 实机成功 / 2026-12-18 r12 固件定版）
 
-> 本文档整理自一台**中国电信版 ZTE ZXHN G7615V2**（FTTR 主网关）从 TTL 解锁到 ZWRT 正式系统点亮的全过程，含九轮编译排障与一次 OOM 事故恢复。
+> 本文档整理自一台**中国电信版 ZTE ZXHN G7615V2**（FTTR 主网关）从 TTL 解锁到 ZWRT 正式系统点亮的全过程，含十二轮编译排障与一次 OOM 事故恢复。
 > 适用于同型号（ZX279133 平台、`133s` 硬件安全启动）设备的刷机参考。
 > 上游项目：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt 25.12 + Linux 7.3）｜官方刷机文档（联通版）：[ttl-flash-g7615v2.md](https://github.com/fxfall/ZWRT/blob/next/docs/ttl-flash-g7615v2.md)
 
@@ -9,14 +9,15 @@
 | 项目 | 状态 |
 | --- | --- |
 | 机型 | ZTE ZXHN G7615V2（中国电信 FTTR 主网关，ZX279133 @A53x2、512MB RAM、256MB SPI-NAND、10G XG-PON + MT7916 Wi-Fi 6） |
-| 固件 | ZWRT 25.12-SNAPSHOT `r0-ba90ad2`（本仓库 Actions 自编） |
+| 首刷固件 | ZWRT 25.12-SNAPSHOT `r0-ba90ad2`（第 3 轮，2026-12-17） |
+| 定版固件 | ZWRT 25.12-SNAPSHOT `r0-7ed52d7`（第 12 轮，2026-12-18，含 iStore/UPnP/WOL/DDNS/DiskMan），见第 8 节 |
 | 刷机方式 | 3.3V USB-TTL + TFTP 五步流程，全程零变砖 |
 | 刷后能力 | 10G XG-PON 光猫 + 2.5G LAN（RTL8221B）+ 3× 千兆口 + Wi-Fi 6 双频（NPU/WOE 无线卸载）+ NPU 硬件转发 + PassWall（Xray/Sing-box/Hysteria2）+ PON 管理 LuCI 全家桶 |
 | 原厂备份 | 9 个分区镜像共约 103MB，已另存电脑（救砖与回退原厂唯一凭据） |
 
 ### 刷机成功截图
 
-**ZWRT 正式系统概览**（固件 `r0-ba90ad2` 从闪存持久化启动，NTP 已同步，LuCI 中文界面）：
+**ZWRT 正式系统概览**（首刷固件 `r0-ba90ad2` 从闪存持久化启动，NTP 已同步，LuCI 中文界面）：
 
 ![ZWRT booted - system overview](images/zwrt-booted-overview.png)
 
@@ -31,7 +32,7 @@
 | 3.3V USB-TTL | CH340/CP2102 均可，**仅接 TX/RX/GND 三线，严禁接 VCC**，115200 8N1 |
 | 网线 + 电脑 | 电脑静态 IP（本例 `192.168.1.2`，文档惯用 `192.168.1.100` 均可），接路由器 LAN2~LAN4 千兆口 |
 | Tftpd64 | TFTP 根目录放 `initramfs.itb` 与 `squashfs-sysupgrade.bin`，防火墙放行 UDP 69 |
-| 固件 | 本仓库 [Releases](https://github.com/zlr1/zwrt-g7615v2/releases) 下载两个文件，与 `sha256sums` 校对 |
+| 固件 | 本仓库 [Releases](https://github.com/zlr1/zwrt-g7615v2/releases) 下载两个文件（建议直接取 r12 定版），与 `sha256sums` 校对 |
 | 备份目标目录 | 电脑上预先建好，如 `D:\Desktop\Tftpd\backup` |
 
 ## 2. 电信版与联通版文档的差异（重要）
@@ -115,7 +116,7 @@ scp -O D:\Desktop\Tftpd\zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin ro
 
 ```
 ls -l /tmp/zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin
-# 必须是 54026514（本次版本；每次以 Releases 的 sha256sums 为准）
+# r3 首刷版：54026514；r12 定版：58532114（每次以 Releases 的 sha256sums 为准）
 ```
 
 冲线（mtd7 首刷需 ubiformat，重刷同布局可跳过）：
@@ -199,11 +200,56 @@ Volume 2  rootfs_data    64.1MiB   UBIFS 挂载 /overlay（df 显示 57.5M，可
 | 9（50117884205） | `hysteria` 编译 `go: downloading github.com/pkg/errors` 后 Error 1 | CI 到 Go 模块代理网络抖动。**修复：工作流 env 注入 `GOPROXY=proxy.golang.org,goproxy.cn,direct` 三源回退** |
 | 10（50232657697） | `hysteria` 编译失败：报 `sing@v0.3.2/common/*` 等 4 个模块的内部子包缺失/被构建约束排除 | **Go 模块缓存坏死**：run 9 在模块下载中途网络失败，保存了半残的 `dl/go-mod-cache`，恢复后带毒。上游同版本模块经核实完整。**修复：恢复缓存后强制 `rm -rf dl/go-mod-cache`**（GOPROXY 三源可重下，代价约 3~6 分钟） |
 | 11（50242598086） | 主动取消 | 与 run 10 携带同一毒缓存、必然复现，取消省时 |
-| 12（50249617394） | ✅ 最终目标固件 | 含 iStore + PassWall + Hysteria + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan，带毒缓存清除修复 |
+| 12（50249617394） | ✅ **成功**，发布 `zwrt-20261218-7ed52d7-r12`，15/15 步全过（含曾失败的 hysteria 环节） | 带毒缓存清除修复生效：`Purge Go module cache` 步骤跑完后 hysteria 2.7.0 一次编译通过，佐证 run 10 的根因判断（模块缓存而非上游代码） |
 
-## 8. 刷后配置建议
+## 8. 第 12 轮成品固件（r12）信息
+
+> 2026-12-18 08:58 UTC 发布，Actions run [50249617394](https://github.com/zlr1/zwrt-g7615v2/actions/runs/50249617394) 全绿。
+
+| 项目 | 值 |
+| --- | --- |
+| 版本 | ZWRT 25.12-SNAPSHOT `r0-7ed52d7` |
+| Release | [zwrt-20261218-7ed52d7-r12](https://github.com/zlr1/zwrt-g7615v2/releases/tag/zwrt-20261218-7ed52d7-r12) |
+| 源码基线 | `fxfall/ZWRT@next`（`7ed52d7`） |
+| sysupgrade.bin | 58,532,114 字节，sha256 `248bebf16887f1fd5e1ee31d455a015a3dbf3c316752019ed2b71bebf9ea8e92` |
+| initramfs.itb | 45,985,804 字节，sha256 `deeed0ec853dd1585374271ed0f4483bd378aa6e52af02df1942162eb0d1f46a` |
+| rootfs.cpio.gz | 65,517,742 字节，sha256 `84be68855a6864f9d173c617cdae83dc079f9a78a2d8ec081ce0fa02a8663202` |
+
+### 8.1 manifest 核验（12 项全中）
+
+| 包 | 版本 |
+| --- | --- |
+| luci-app-store | 0.2.1-r1 |
+| luci-app-passwall | 26.12.13-r1 |
+| hysteria | 2.7.0-r1 |
+| xray-core | 26.11.9-r1 |
+| sing-box | 1.12.25-r1 |
+| luci-app-fwupdate | 26.351.62842~7ed52d7 |
+| luci-app-upnp | 26.351.13863~58445ea |
+| luci-app-wol | 26.351.13863~58445ea |
+| luci-app-ddns | 26.351.13863~58445ea |
+| ddns-scripts-cloudflare | 2.8.4-r9 |
+| luci-app-diskman | 0.2.13-r2 |
+| chinadns-ng / ipt2socks / microsocks / dns2socks | 2025.08.09-r1 / 1.1.4-r2 / 1.0.5-r2 / 2.1-r2（PassWall 依赖链完整） |
+
+### 8.2 从 r3（`r0-ba90ad2`）升级到 r12
+
+设备已按第 5 步固化 U-Boot 环境变量、分区布局一致，**无需再 `ubiformat`**，两种方式任选：
+
+- **LuCI 在线升级（推荐，保留配置）**：系统 → 固件升级（fwupdate 已内置并指向本仓库 Releases），选 `*-squashfs-sysupgrade.bin`，勾选保留配置。
+- **命令行**：
+
+```
+scp -O zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 'sysupgrade /tmp/zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin'
+```
+
+> 不带 `-n` 即保留 /overlay 配置；若跨大版本异常（LuCI 白屏、插件错乱），再执行 `sysupgrade -n` 全新刷写（配置清空，需重配）。
+> 升级前仍建议保留第 3 步的原厂 9 分区备份——它救的是砖，不是配置。
+
+## 9. 刷后配置建议
 
 - 立即改 root 密码（LuCI → 系统 → 管理权），尤其设备暴露公网侧或启用 PassWall 时。
 - 插纤后在 LuCI「PON 光口接入」页点「重新注册」，走 O1→O5 流程入网；WAN（PPPoE/DHCP）可绑定任意 VLAN 的 `pon.` 接口，NPU 硬件加速自动生效。
 - FTTR 子单元（mini-OLT 从光口）上游暂未适配，刷机后不工作，设备以「10G 光猫 + Wi-Fi 6 路由器」形态服役。
-- 日常升级：LuCI → 系统 → 固件升级（fwupdate，对接本仓库 Releases），或下载 sysupgrade.bin 手动升级。
+- 日常升级：LuCI → 系统 → 固件升级（fwupdate，对接本仓库 Releases），或下载 sysupgrade.bin 手动升级；当前定版为 r12（`r0-7ed52d7`）。
