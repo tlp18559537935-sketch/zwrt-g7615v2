@@ -71,8 +71,9 @@ jobs:
           git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
           SHA=$(git -C zwrt rev-parse --short HEAD)
           DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          # tag 追加 run_number：同一天多次编译（上游 commit 未变）时避免同名 tag 互相覆盖 Release 资产
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
-          echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${DATE}-${SHA}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
@@ -138,7 +139,7 @@ jobs:
           grep -E 'CONFIG_PACKAGE_(luci-app-store|luci-lib-taskd|luci-lib-xterm|taskd|xz-utils)[= ]' .config || echo 'NO ISTORE OPTIONS IN .config'
           # 逐项断言（run 50065358266 教训：多模式 grep 取或会掩盖单选项丢失）
           missing=0
-          for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store; do
+          for opt in CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 CONFIG_TARGET_ROOTFS_INITRAMFS CONFIG_CCACHE CONFIG_PACKAGE_hysteria CONFIG_PACKAGE_luci-app-passwall CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_luci-app-store CONFIG_PACKAGE_luci-app-upnp CONFIG_PACKAGE_luci-app-wol CONFIG_PACKAGE_luci-app-ddns CONFIG_PACKAGE_ddns-scripts-cloudflare CONFIG_PACKAGE_luci-app-diskman; do
             if [ "$opt" = "CONFIG_PACKAGE_luci-app-store" ] && [ "${WITH_ISTORE}" != "true" ]; then continue; fi
             if grep -q "^${opt}=y$" .config; then
               echo "OK      ${opt}"
@@ -170,13 +171,15 @@ jobs:
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
-          # manifest 终验：iStore 是否真的进了固件
+          # manifest 终验：关键插件是否真的进了固件
           MF=$(ls zwrt/bin/targets/zte/zx279133/*.manifest | head -1)
-          if grep -q '^luci-app-store ' "$MF"; then
-            echo "manifest check: luci-app-store IS in firmware"
-          else
-            echo "::warning::luci-app-store NOT in firmware manifest"
-          fi
+          for p in luci-app-store luci-app-upnp luci-app-wol luci-app-ddns ddns-scripts-cloudflare luci-app-diskman; do
+            if grep -q "^${p} " "$MF"; then
+              echo "manifest check: ${p} IS in firmware"
+            else
+              echo "::warning::${p} NOT in firmware manifest"
+            fi
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -187,6 +190,6 @@ jobs:
             - Source: `fxfall/ZWRT@next` (`${{ steps.zwrt.outputs.sha }}`)
             - Config: `${{ inputs.config_file || 'configs/g7615v2.config' }}`
             - Target: ZTE ZXHN G7615V2 (ZX279133, 10G XG-PON + MT7916 Wi-Fi 6)
-            - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore
+            - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan磁盘管理
             - 产物: `*-initramfs.itb`(内存引导/首刷/救砖) + `*-squashfs-sysupgrade.bin`(正式固件)
           files: release/*

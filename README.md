@@ -20,7 +20,7 @@
 | --- | --- |
 | 平台 | ZTE ZXHN G7615V2（ZX279133，电信 FTTR 主网关，10G XG-PON + MT7916 Wi-Fi 6） |
 | 系统默认 | NPU 三层硬件加速、PON 管理与 BOSA 光校准（LuCI 插件）、NPU Smart SQM、MT7916 原生 mt76 驱动、LuCI 中文 Design 主题 |
-| 增装插件 | **PassWall 一代**（Xray + Sing-box + Haproxy + SmartDNS + SS-Rust + Hysteria2 内核）、**iStore 软件中心** |
+| 增装插件 | **PassWall 一代**（Xray + Sing-box + Haproxy + SmartDNS + Hysteria2 内核）、**iStore 软件中心**、UPnP 端口映射（IGD/PCP/NAT-PMP）、网络唤醒、动态 DDNS（含 Cloudflare v4 API 子包）、DiskMan 磁盘管理（分区/格式化/SMART） |
 | 实用组件 | luci-app-fwupdate（对接本仓库 Releases 在线升级）、initramfs.itb 内存引导镜像 |
 | 产物位置 | 仓库右侧 **Releases** 页：`*-initramfs.itb` + `*-squashfs-sysupgrade.bin` + `sha256sums` |
 
