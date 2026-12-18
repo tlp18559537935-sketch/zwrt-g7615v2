@@ -161,6 +161,23 @@ zte-ponctl status
 | MAC | lan 口 3c:6f:9b:\*（真实出厂 MAC） | ✅ parameter tags 校准数据在位 |
 | eeprom | `mt7915e: eeprom load fail, use default bin` | ⚠️ 观察项：Wi-Fi 射频校准暂用默认 bin，功能正常；如信号异常可向上游反馈 |
 
+## 4.5 存储空间分配实测（plugin_ubifs 闲置卷说明）
+
+> 2026-12-18 复核补充。已上报上游：[fxfall/ZWRT#313](https://github.com/fxfall/ZWRT/issues/313)
+
+首刷（`sysupgrade -n`）后 `ubinfo -a` / `df -h` 实测：
+
+```
+ubi0 总量 209.2MiB（1728 LEBs × 124KiB），可用 LEB = 0（全部分配）
+Volume 0  plugin_ubifs   95.4MiB   未挂载、fstab/init.d 无引用（对应原厂 plugin_data 区域的预留卷）
+Volume 1  rootfs         44.3MiB   squashfs 只读根（df /rom 44.5M，100% 占用属正常）
+Volume 2  rootfs_data    64.1MiB   UBIFS 挂载 /overlay（df 显示 57.5M，可用约 54.3M）
+```
+
+- 结论：**不是故障**。镜像声明的卷布局把约 95MiB 留给 `plugin_ubifs` 预留卷，真正可写的 overlay（rootfs_data）可用约 54MiB。
+- 影响：装 iStore 常用插件够用；大体积插件（Docker 类）放不下。
+- 扩容：理论可用 mtd-utils 的 `ubirsvol` 在线扩大 rootfs_data（本机未实操，是否自带该命令以固件为准），或等上游答复 #313 后按其建议调整。
+
 ## 5. 分区红线（违反必砖）
 
 - 前 23 MiB（`u-boot` / `others` / `parameter tags` / `wlan` / `usercfg` / `dbus-preplugin`）与尾部 `bbt_reserved` **严禁擦写**。
@@ -171,7 +188,7 @@ zte-ponctl status
 
 用第 3 步备份的镜像写回对应偏移（kernel1 = mtd6 前 16MB + `kernel1_tail.bin` 拼回 0x01700000~0x04700000），恢复原厂 mtdparts 与 `bootcmd=zxboot` 后 `saveenv`。详细参照官方文档「原厂回退」一节；备份文件是唯一凭据，务必多处归档。
 
-## 7. 附：本仓库编译排障史（10 轮）
+## 7. 附：本仓库编译排障史（12 轮）
 
 | 轮次 | 现象 | 根因与修复 |
 | --- | --- | --- |
@@ -180,7 +197,9 @@ zte-ponctl status
 | 3（50065358266） | ✅ **成功**，发布 `zwrt-20261217-ba90ad2`（本次刷机所用固件），但固件内无 iStore | 见轮次 4~9 |
 | 4~8（50090674962 起五轮） | `luci-app-store` 在 defconfig 后被静默裁掉，日志零报错 | **五级排查定位真凶**：luci-app-store 依赖完整版 tar → tar 默认开 XZ 支持 → kconfig 把条件提升（hoist）为 `depends on !(PACKAGE_TAR_XZ) \|\| PACKAGE_xz-utils` → 不选 xz-utils 恒假锁死。**修复：config 加 `CONFIG_PACKAGE_xz-utils=y`**。同轮摸清 defconfig 消费 `tmp/` 缓存元数据（vendor 进主树的包必须 `rm -rf tmp` 强制重扫）与多模式 grep 取或会掩盖单选项丢失（断言改为逐项校验） |
 | 9（50117884205） | `hysteria` 编译 `go: downloading github.com/pkg/errors` 后 Error 1 | CI 到 Go 模块代理网络抖动。**修复：工作流 env 注入 `GOPROXY=proxy.golang.org,goproxy.cn,direct` 三源回退** |
-| 10（50232657697） | 进行中 | iStore 激活 + GOPROXY 双修复版，产出含 iStore 完整固件 |
+| 10（50232657697） | `hysteria` 编译失败：报 `sing@v0.3.2/common/*` 等 4 个模块的内部子包缺失/被构建约束排除 | **Go 模块缓存坏死**：run 9 在模块下载中途网络失败，保存了半残的 `dl/go-mod-cache`，恢复后带毒。上游同版本模块经核实完整。**修复：恢复缓存后强制 `rm -rf dl/go-mod-cache`**（GOPROXY 三源可重下，代价约 3~6 分钟） |
+| 11（50242598086） | 主动取消 | 与 run 10 携带同一毒缓存、必然复现，取消省时 |
+| 12（50249617394） | ✅ 最终目标固件 | 含 iStore + PassWall + Hysteria + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan，带毒缓存清除修复 |
 
 ## 8. 刷后配置建议
 
