@@ -5,6 +5,8 @@
 ```
 ├── configs/
 │   └── g7615v2.config          # 机型与插件配置
+├── patches/
+│   └── v2-serdes/             # G7615V2 FTTR 测试补丁（#323 / #275 移植）
 └── .github/workflows/
     └── build-zwrt.yml          # 自动编译并发布到 Releases 的工作流
 ```
@@ -13,6 +15,22 @@
 **该项目不提供官方预编译固件**，本仓库即你的私人固件工厂。
 
 > 📖 **实机刷机实录（电信版）**：[docs/flash-guide-telecom.md](docs/flash-guide-telecom.md) —— 本机 G7615V2 电信版从 TTL 解锁到 ZWRT 点亮的完整记录，含五步流程实测命令、电信版分区差异、OOM 事故复盘、刷后硬件自检结果与十轮编译排障史。
+
+## G7615V2 FTTR mini-OLT 测试构建（r13 起）
+
+自 r13 起，本仓库在 `fxfall/ZWRT@next` 上游基线之上叠加 `patches/v2-serdes/` 三件套补丁，
+作为 [fxfall/ZWRT#323](https://github.com/fxfall/ZWRT/issues/323) 的 G7615V2 真机测试固件（移植自上游已关闭的 [PR #275](https://github.com/fxfall/ZWRT/pull/275)）：
+
+| 补丁 | 内容 |
+| --- | --- |
+| `01-dts-…patch` | DTS `zx279201` 节点声明 `zte,pon-serdes-profile-v2` |
+| `02-kernel-433-…patch` | 内核 433 补丁新增 `zx201_pon_gpon_profile_v2` 15 字 SerDes/CDR 覆盖表（DT 门控，仅本机型生效；内部 hunk 头已同步 +30） |
+| `03-fttrd-…patch` | `zte-fttrd` native(1.244G) 分支对 V2 写入 `trdis=0x2`、`delcfg=0x2fab5983` |
+
+FTTR 下行相关组件（`zte-fttrd` / `zte-meshd` / `luci-app-zte-fttr` / `luci-app-zte-mesh`）由上游 `5ad1d65` 起随机型自动装配，配置无需改动。
+
+**注意**：这是叠加了未合入上游补丁的**测试固件**，普通使用与上游原版无差别（V2 覆盖表仅在 `zte-fttrd` 运行 mini-OLT 时生效，且 DT 门控锁本机型）。
+若上游后续合并 #275 等价实现，补丁将无法 `git apply` 并使构建**显式失败**——届时删除 `patches/v2-serdes/` 与 workflow 对应步骤即可。
 
 ## 固件内容
 
