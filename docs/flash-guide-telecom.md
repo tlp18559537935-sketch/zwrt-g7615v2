@@ -1,6 +1,6 @@
-# ZXHN G7615V2 电信版 ZWRT 刷机实录（2026-12-17 实机成功 / 2026-12-18 r12 固件定版）
+# ZXHN G7615V2 电信版 ZWRT 刷机实录（2026-12-17 实机成功 / r12 定版 / r13 FTTR 测试待刷）
 
-> 本文档整理自一台**中国电信版 ZTE ZXHN G7615V2**（FTTR 主网关）从 TTL 解锁到 ZWRT 正式系统点亮的全过程，含十二轮编译排障与一次 OOM 事故恢复。
+> 本文档整理自一台**中国电信版 ZTE ZXHN G7615V2**（FTTR 主网关）从 TTL 解锁到 ZWRT 正式系统点亮的全过程，含十二轮编译排障与 r13 FTTR 测试固件与一次 OOM 事故恢复。
 > 适用于同型号（ZX279133 平台、`133s` 硬件安全启动）设备的刷机参考。
 > 上游项目：[fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt 25.12 + Linux 7.3）｜官方刷机文档（联通版）：[ttl-flash-g7615v2.md](https://github.com/fxfall/ZWRT/blob/next/docs/ttl-flash-g7615v2.md)
 
@@ -11,6 +11,7 @@
 | 机型 | ZTE ZXHN G7615V2（中国电信 FTTR 主网关，ZX279133 @A53x2、512MB RAM、256MB SPI-NAND、10G XG-PON + MT7916 Wi-Fi 6） |
 | 首刷固件 | ZWRT 25.12-SNAPSHOT `r0-ba90ad2`（第 3 轮，2026-12-17） |
 | 定版固件 | ZWRT 25.12-SNAPSHOT `r0-7ed52d7`（第 12 轮，2026-12-18，含 iStore/UPnP/WOL/DDNS/DiskMan），见第 8 节 |
+| FTTR 测试固件 | ZWRT 25.12-SNAPSHOT `r0-f3f64be`（第 13 轮，2026-12-19，**未刷**，等下行光纤到位），见第 8.4 节 |
 | 刷机方式 | 3.3V USB-TTL + TFTP 五步流程，全程零变砖 |
 | 刷后能力 | 10G XG-PON 光猫 + 2.5G LAN（RTL8221B）+ 3× 千兆口 + Wi-Fi 6 双频（NPU/WOE 无线卸载）+ NPU 硬件转发 + PassWall（Xray/Sing-box/Hysteria2）+ PON 管理 LuCI 全家桶 |
 | 原厂备份 | 9 个分区镜像共约 103MB，已另存电脑（救砖与回退原厂唯一凭据） |
@@ -201,6 +202,7 @@ Volume 2  rootfs_data    64.1MiB   UBIFS 挂载 /overlay（df 显示 57.5M，可
 | 10（50232657697） | `hysteria` 编译失败：报 `sing@v0.3.2/common/*` 等 4 个模块的内部子包缺失/被构建约束排除 | **Go 模块缓存坏死**：run 9 在模块下载中途网络失败，保存了半残的 `dl/go-mod-cache`，恢复后带毒。上游同版本模块经核实完整。**修复：恢复缓存后强制 `rm -rf dl/go-mod-cache`**（GOPROXY 三源可重下，代价约 3~6 分钟） |
 | 11（50242598086） | 主动取消 | 与 run 10 携带同一毒缓存、必然复现，取消省时 |
 | 12（50249617394） | ✅ **成功**，发布 `zwrt-20261218-7ed52d7-r12`，15/15 步全过（含曾失败的 hysteria 环节） | 带毒缓存清除修复生效：`Purge Go module cache` 步骤跑完后 hysteria 2.7.0 一次编译通过，佐证 run 10 的根因判断（模块缓存而非上游代码） |
+| 13（50471327370） | ✅ 成功，发布 `zwrt-20261219-f3f64be-r13`（FTTR V2 SerDes 测试固件，**未刷**） | 上游基线 +9 提交（含 `5ad1d65` mini-OLT 接线）；三补丁移植 PR #275，apply 闸口与 manifest 断言全过 |
 
 ## 8. 第 12 轮成品固件（r12）信息
 
@@ -270,6 +272,25 @@ ssh root@192.168.1.1 'sysupgrade /tmp/zwrt-zte-zx279133-zte_g7615v2-squashfs-sys
 - 当前无 PON/WAN 上行，DNS 不可用，NTP 无法同步，设备本地时间会滞后——接通行链路后自动校正，非故障。
 - Wi-Fi 仍为默认开放 SSID（`ZWRT-2G` / `ZWRT-5G`，无加密），需自行设置密码。
 - `mt7915e: eeprom load fail` 日志仍在，但 `zte-wlan-caldata` 已从 mtd3 的 JFFS2 caldata 提取 4K EEPROM 并 seed 双频 MAC，射频校准正常。
+
+### 8.4 r13：FTTR mini-OLT 测试固件（已编译发布，暂未刷）
+
+> 2026-12-19 编译发布。作为 [fxfall/ZWRT#323](https://github.com/fxfall/ZWRT/issues/323) 的 G7615V2 真机测试固件，
+> 在上游 `next@f3f64be` 之上叠加了三件套补丁（移植自上游已关闭的 [PR #275](https://github.com/fxfall/ZWRT/pull/275)）。
+
+| 项目 | 值 |
+| --- | --- |
+| Release | [zwrt-20261219-f3f64be-r13](https://github.com/zlr1/zwrt-g7615v2/releases/tag/zwrt-20261219-f3f64be-r13) |
+| 源码基线 | `fxfall/ZWRT@next`（`f3f64be`，已含 `5ad1d65` mini-OLT DTS 接线与 #304 AV5 修复） |
+| 测试补丁 | ① DTS `zte,pon-serdes-profile-v2`；② 内核 433 补丁 V2 GPON SerDes 15 字覆盖表（`0x06004c=0x62002200` 等，DT 门控仅本机型生效，内部 hunk 头 1392→1422 同步）；③ `zte-fttrd` native 分支 `trdis=0x2` + `delcfg=0x2fab5983` |
+| sysupgrade.bin | 58,798,354 字节，sha256 `79d3f11d…4bbb` |
+| initramfs.itb | 46,231,316 字节（TFTPD 首刷/救砖用） |
+| FTTR 包 | `zte-fttrd 1.0.0-r12` / `zte-meshd 3.0.0-r18` / `luci-app-zte-fttr` / `luci-app-zte-mesh` / `kmod-zte-zx279201`（manifest 全部在列）；日常插件 11 项与 r12 一致无缺 |
+
+编译日志已确认三补丁全部 `applied`（步骤 6 绿），`V2 SerDes override active for this build`。
+注意：该覆盖正常使用与 r12 无差别——V2 表仅在 mini-OLT 运行时生效。
+
+**计划**：待 FTTR 下行光纤到位后刷入（`sysupgrade` 不带 `-n`，U 盘 extroot 与配置自动保留；若拔 U 盘刷 `-n` 则回到 50M overlay 需重配），随后按 #323 的 E1/E3 实验清单接普通光猫或 ZTE 从猫采集数据回帖。
 
 ## 9. 刷后配置建议
 
