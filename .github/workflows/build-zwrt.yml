@@ -75,28 +75,7 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-${DATE}-${SHA}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      # G7615V2 mini-OLT V2 测试补丁（fxfall/ZWRT#323）：移植自上游已关闭的 PR #275。
-      # 三处注入：DTS zte,pon-serdes-profile-v2 / 内核 433 补丁 V2 GPON SerDes 15 字覆盖表
-      # （含内部 hunk 头 +30 行数同步，DT 门控不影响 AV5/G7715V5）/ zte-fttrd native 分支
-      # trdis=0x2 + delcfg=0x2fab5983。若上游布局变动导致不适用，显式失败防静默错编。
-      - name: Apply G7615V2 FTTR test patches (V2 SerDes override, port of fxfall/ZWRT#275)
-        working-directory: zwrt
-        run: |
-          for p in ../patches/v2-serdes/*.patch; do
-            name=$(basename "$p")
-            if git apply --check "$p"; then
-              git apply "$p"
-              echo "applied: ${name}"
-            else
-              echo "::error::${name} does not apply on this ZWRT next snapshot (upstream layout changed, maybe #275/#323 got merged). Rebase or drop patches/v2-serdes/"
-              exit 1
-            fi
-          done
-          grep -q "zx201_pon_gpon_profile_v2" target/linux/zte/patches-7.3/433-mfd-zx279201.patch \
-            || { echo "::error::V2 SerDes table missing after patch"; exit 1; }
-          grep -q "zte,pon-serdes-profile-v2" target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts \
-            || { echo "::error::DTS V2 flag missing after patch"; exit 1; }
-          echo "V2 SerDes override active for this build"
+      # 仅编译官方 next 基线；zlr1 的 G7615V2 V2-SerDes 实验补丁与上游最新布局不兼容，已移除。
 
       # 必须在 git clone 之后恢复缓存，否则非空 zwrt/ 目录会导致 git clone 失败
       - name: Restore ccache & dl cache
@@ -224,6 +203,6 @@ jobs:
             - Config: `${{ inputs.config_file || 'configs/g7615v2.config' }}`
             - Target: ZTE ZXHN G7615V2 (ZX279133, 10G XG-PON + MT7916 Wi-Fi 6)
             - Plugins: ZWRT 默认套件 + PassWall(含 Hysteria) + iStore + UPnP/网络唤醒/DDNS(Cloudflare)/DiskMan磁盘管理
-            - Test: G7615V2 FTTR mini-OLT V2 SerDes override applied (fxfall/ZWRT#275 port, for fxfall/ZWRT#323) —— 测试构建，非上游原版
+            - Test: 上游 next 基线构建，不含 V2-SerDes 实验补丁
             - 产物: `*-initramfs.itb`(内存引导/首刷/救砖) + `*-squashfs-sysupgrade.bin`(正式固件)
           files: release/*
